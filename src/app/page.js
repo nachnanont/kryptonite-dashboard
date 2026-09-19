@@ -10,7 +10,7 @@ const RANK_OPTIONS = [
   { value: 'silver', label: 'Silver', discount: 0.30 },
   { value: 'gold', label: 'Gold', discount: 0.50 },
 ];
-const BASE_FEE = 0.002; // ค่าธรรมเนียมฐาน 0.20%
+const BASE_FEE = 0.001; // ค่าธรรมเนียมฐาน 0.10%
 
 const inputStyle =
   "w-full p-4 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400 outline-none transition-all text-gray-700 font-medium placeholder:text-gray-400";
@@ -501,7 +501,7 @@ export default function Home() {
                 <p className="text-xs text-center text-gray-400 -mt-2">
                   หน่วย LAK / USDT · ค่าธรรมเนียมจริงต่อฝั่ง{' '}
                   <span className="font-semibold text-gray-500">{(effectiveFee * 100).toFixed(3)}%</span>
-                  {' '}(ฐาน 0.20% ลด {Math.round(currentRank.discount * 100)}%)
+                  {' '}(ฐาน 0.10% ลด {Math.round(currentRank.discount * 100)}%)
                 </p>
 
                 {/* ผลลัพธ์กำไรสุทธิ: 100 / 1,000 USDT */}
