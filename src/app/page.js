@@ -1,7 +1,10 @@
-'use client'; 
+'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Save, Plus, Minus, Trash2, History, Calculator, Wallet, ArrowRightLeft, Clock } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  Save, Plus, Minus, Trash2, History, Calculator, ArrowRightLeft, Clock,
+  ChevronLeft, ChevronRight, X, Coins,
+} from 'lucide-react';
 
 // ระดับสมาชิก P2P และส่วนลดค่าธรรมเนียมของแต่ละระดับ
 const RANK_OPTIONS = [
@@ -12,38 +15,150 @@ const RANK_OPTIONS = [
 ];
 const BASE_FEE = 0.001; // ค่าธรรมเนียมฐาน 0.10%
 
+const WEEKDAYS = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
+const MONTHS_TH = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+
+// text-base บนมือถือ กัน iOS ซูมเวลาแตะช่องกรอก
 const inputStyle =
-  "w-full p-4 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400 outline-none transition-all text-gray-700 font-medium placeholder:text-gray-400";
+  'w-full px-3.5 py-3 bg-[#0a1118] border border-[#223041] rounded-xl text-base text-slate-100 font-medium placeholder:text-slate-500 outline-none transition focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20';
+
+// ---------- helpers ----------
+const fmt2 = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const signOf = (n) => (n > 0 ? '+' : n < 0 ? '−' : '');
+const signed = (n) => `${signOf(n)}${fmt2(Math.abs(n))}`;
+const compact = (n) => {
+  const a = Math.abs(n);
+  const body = a >= 1000 ? `${(a / 1000).toFixed(a >= 10000 ? 0 : 1)}k` : a.toFixed(a >= 100 ? 0 : 1);
+  return `${signOf(n)}${body}`;
+};
+// ในช่องปฏิทิน: ตัดทศนิยมเมื่อเกิน 1,000 ให้พอดีช่อง
+const cellFmt = (n) => (Math.abs(n) >= 1000 ? `${signOf(n)}${Math.round(Math.abs(n)).toLocaleString('en-US')}` : signed(n));
+const toneOf = (n) => (n > 0 ? 'text-emerald-400' : n < 0 ? 'text-rose-400' : 'text-slate-400');
+const pad = (n) => String(n).padStart(2, '0');
+const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const timeOf = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 // สำคัญ: ประกาศ component ไว้นอก Home เพื่อไม่ให้ถูกสร้างใหม่ทุกครั้งที่ state เปลี่ยน
 // (ถ้าอยู่ข้างใน React จะ remount ช่องกรอกทุกครั้งที่พิมพ์ ทำให้โฟกัสหลุด/คีย์บอร์ดปิด)
-const Card = ({ children, title, icon, className = "" }) => (
-  <div className={`bg-white p-6 md:p-8 rounded-[2rem] border border-gray-100 shadow-[0_8px_30px_rgb(0,0,0,0.04)] transition-all hover:shadow-[0_8px_30px_rgb(0,0,0,0.08)] ${className}`}>
+const Panel = ({ children, title, icon, className = '' }) => (
+  <section className={`bg-[#0f1822] border border-[#1e2b3a] rounded-2xl p-4 sm:p-5 ${className}`}>
     {title && (
-      <h3 className="text-lg font-semibold text-gray-800 mb-6 flex items-center gap-3">
-        {icon && <span className="p-2 bg-gray-50 text-gray-500 rounded-xl">{icon}</span>}
+      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-4 flex items-center gap-2">
+        {icon && <span className="text-cyan-400">{icon}</span>}
         {title}
       </h3>
     )}
     {children}
-  </div>
+  </section>
 );
 
 // แถวแสดงผลกำไรสุทธิ ใช้ร่วมกันสำหรับ 100 / 1,000 / จำนวนกำหนดเอง USDT
 const ProfitRow = ({ label, data, highlight = false }) => {
   const hasData = data !== null;
-  const isPositive = hasData && data.lak >= 0;
-  const sign = hasData && data.lak !== 0 ? (isPositive ? '+' : '') : '';
+  const sign = hasData ? signOf(data.lak) : '';
   return (
-    <div className={`flex items-center justify-between gap-3 p-4 rounded-2xl border ${highlight ? 'bg-orange-50/70 border-orange-100' : 'bg-gray-50 border-gray-100'}`}>
-      <span className={`text-sm font-semibold ${highlight ? 'text-orange-700' : 'text-gray-500'}`}>{label}</span>
+    <div className={`flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl border ${highlight ? 'bg-amber-400/5 border-amber-400/20' : 'bg-[#0a1118] border-[#1e2b3a]'}`}>
+      <span className={`text-xs font-semibold ${highlight ? 'text-amber-300' : 'text-slate-400'}`}>{label}</span>
       <div className="text-right">
-        <div className={`text-lg font-extrabold whitespace-nowrap ${!hasData ? 'text-gray-300' : isPositive ? 'text-green-500' : 'text-red-500'}`}>
-          {hasData ? `${sign}${data.lak.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : '-'}
-          <span className="text-xs font-medium text-gray-400 ml-1">LAK</span>
+        <div className={`text-base font-bold whitespace-nowrap ${!hasData ? 'text-slate-600' : toneOf(data.lak)}`}>
+          {hasData ? `${sign}${Math.abs(data.lak).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : '-'}
+          <span className="text-[10px] font-medium text-slate-500 ml-1">LAK</span>
         </div>
-        <div className="text-xs font-medium text-gray-400 whitespace-nowrap">
-          {hasData ? `≈ ${sign}${data.usdt.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDT` : '≈ - USDT'}
+        <div className="text-[11px] text-slate-500 whitespace-nowrap">
+          {hasData ? `≈ ${sign}${Math.abs(data.usdt).toLocaleString('en-US', { maximumFractionDigits: 2 })} USDT` : '≈ - USDT'}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Popup รายละเอียดยอดในแต่ละช่วงเวลาของวัน
+const DayModal = ({ dayKeyStr, info, onClose, onDelete, busy }) => {
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [onClose]);
+
+  const [y, m, d] = dayKeyStr.split('-').map(Number);
+  const title = `${d} ${MONTHS_TH[m - 1]} ${y}`;
+  const entries = info?.entries || [];
+  // ยอดเปลี่ยนแปลงของแต่ละรายการ เทียบกับรายการก่อนหน้า (รายการแรกเทียบกับยอดปิดเมื่อวาน)
+  const deltas = entries.map((tx, i) => {
+    if (tx.type !== 'CHECKPOINT') return tx.type === 'OUT' ? -tx.amount : tx.amount;
+    const prev = i > 0 ? entries[i - 1].balanceAfter : info?.prevClose;
+    return prev != null ? tx.balanceAfter - prev : null;
+  });
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm" onClick={onClose}>
+      <div
+        className="w-full sm:max-w-lg max-h-[85vh] flex flex-col bg-[#0f1822] border border-[#1e2b3a] rounded-t-2xl sm:rounded-2xl shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`รายละเอียดวันที่ ${title}`}
+      >
+        <div className="flex items-start justify-between gap-3 p-4 sm:p-5 border-b border-[#1e2b3a]">
+          <div>
+            <div className="text-lg font-bold text-slate-100">{title}</div>
+            <div className="text-xs text-slate-400 mt-1">
+              {info?.profit != null ? (
+                <>กำไรวันนี้ <span className={`font-semibold ${toneOf(info.profit)}`}>{signed(info.profit)}</span> · </>
+              ) : null}
+              {entries.length} รายการ
+            </div>
+          </div>
+          <button onClick={onClose} className="p-2 -m-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/5" aria-label="ปิด">
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 px-4 sm:px-5 pt-4">
+          <div className="bg-[#0a1118] border border-[#1e2b3a] rounded-xl px-3 py-2">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">ยอดเมื่อวาน (ปิด)</div>
+            <div className="text-sm font-bold text-slate-200">{info?.prevClose != null ? fmt2(info.prevClose) : '-'}</div>
+          </div>
+          <div className="bg-[#0a1118] border border-[#1e2b3a] rounded-xl px-3 py-2">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">ยอดล่าสุดของวัน</div>
+            <div className="text-sm font-bold text-slate-200">{info ? fmt2(info.close) : '-'}</div>
+          </div>
+        </div>
+
+        <div className="overflow-y-auto p-4 sm:p-5 space-y-2">
+          {entries.length === 0 && <div className="text-center text-sm text-slate-500 py-8">ไม่มีรายการในวันนี้</div>}
+          {entries.map((tx, i) => {
+            const delta = deltas[i];
+            const dot = tx.type === 'IN' ? 'bg-emerald-400' : tx.type === 'OUT' ? 'bg-rose-400' : 'bg-cyan-400';
+            return (
+              <div key={tx.id} className="flex items-center gap-3 bg-[#0a1118] border border-[#1e2b3a] rounded-xl px-3 py-2.5">
+                <div className="font-mono text-sm font-bold text-slate-200 w-12 shrink-0">{timeOf(new Date(tx.timestamp))}</div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 text-sm text-slate-300 truncate">
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
+                    <span className="truncate">{tx.reason || '-'}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">คงเหลือ {fmt2(tx.balanceAfter)}</div>
+                </div>
+                <div className={`text-sm font-bold whitespace-nowrap ${delta == null ? 'text-slate-500' : toneOf(delta)}`}>
+                  {delta == null ? '-' : signed(delta)}
+                </div>
+                <button
+                  onClick={() => onDelete(tx.id)}
+                  disabled={busy}
+                  className="p-1.5 rounded-lg text-slate-600 hover:text-rose-400 hover:bg-rose-400/10 disabled:opacity-40"
+                  aria-label="ลบรายการ"
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>
@@ -68,6 +183,11 @@ export default function Home() {
   const [customAmount, setCustomAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [viewMonth, setViewMonth] = useState(() => {
+    const n = new Date();
+    return new Date(n.getFullYear(), n.getMonth(), 1);
+  });
+  const [selectedDay, setSelectedDay] = useState(null);
 
   // สำหรับการคำนวณ USDT รวม
   const [sellingUSDT, setSellingUSDT] = useState('');
@@ -88,7 +208,6 @@ export default function Home() {
     return {
       id: r.id,
       timestamp: r.created_at,
-      displayTime: new Date(r.created_at).toLocaleString('th-TH'),
       type,
       amount,
       reason: r.note || '',
@@ -201,6 +320,77 @@ export default function Home() {
   };
 
   // ==============================
+  // สรุปรายวัน: ยอดปิดของแต่ละวัน และกำไร = ยอดล่าสุดของวัน - ยอดล่าสุดของวันก่อนหน้า
+  // ==============================
+  const dayStats = useMemo(() => {
+    const byDay = {};
+    // transactions เรียงใหม่สุดก่อน -> กลับด้านให้เก่าสุดก่อน
+    for (let i = transactions.length - 1; i >= 0; i--) {
+      const tx = transactions[i];
+      const k = dayKey(new Date(tx.timestamp));
+      (byDay[k] ||= []).push(tx);
+    }
+    const keys = Object.keys(byDay).sort();
+    const stats = {};
+    let prevClose = null;
+    for (const k of keys) {
+      const entries = byDay[k];
+      const close = entries[entries.length - 1].balanceAfter;
+      stats[k] = { entries, close, prevClose, profit: prevClose != null ? close - prevClose : null };
+      prevClose = close;
+    }
+    return { stats, keys };
+  }, [transactions]);
+
+  const todayKey = dayKey(new Date());
+  // กำไรวันนี้ = ยอดล่าสุดวันนี้ - ยอดล่าสุดของวันก่อนหน้า (ถ้ายังไม่มีรายการวันนี้ = 0)
+  const todayProfit = dayStats.stats[todayKey]?.profit ?? 0;
+  const yesterdayClose = dayStats.stats[todayKey]?.prevClose
+    ?? (dayStats.keys.length ? dayStats.stats[dayStats.keys[dayStats.keys.length - 1]].close : null);
+  const todayPct = yesterdayClose ? (todayProfit / yesterdayClose) * 100 : 0;
+
+  // ตารางปฏิทินของเดือนที่เลือก (เริ่มวันจันทร์)
+  const calendar = useMemo(() => {
+    const y = viewMonth.getFullYear();
+    const m = viewMonth.getMonth();
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    const offset = (new Date(y, m, 1).getDay() + 6) % 7;
+    const cells = [];
+    for (let i = 0; i < offset; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) {
+      const k = `${y}-${pad(m + 1)}-${pad(d)}`;
+      cells.push({ d, k, info: dayStats.stats[k] });
+    }
+    while (cells.length % 7) cells.push(null);
+    const weeks = [];
+    for (let i = 0; i < cells.length; i += 7) {
+      const row = cells.slice(i, i + 7);
+      const withProfit = row.filter((c) => c?.info?.profit != null);
+      weeks.push({
+        row,
+        total: withProfit.reduce((s, c) => s + c.info.profit, 0),
+        count: row.reduce((s, c) => s + (c?.info?.entries.length || 0), 0),
+        hasData: withProfit.length > 0,
+      });
+    }
+    const profits = cells.filter((c) => c?.info?.profit != null).map((c) => c.info.profit);
+    return {
+      weeks,
+      total: profits.reduce((s, p) => s + p, 0),
+      days: profits.length,
+      upDays: profits.filter((p) => p > 0).length,
+      best: profits.length ? Math.max(...profits) : null,
+      worst: profits.length ? Math.min(...profits) : null,
+    };
+  }, [viewMonth, dayStats]);
+
+  const shiftMonth = (delta) => setViewMonth((v) => new Date(v.getFullYear(), v.getMonth() + delta, 1));
+  const goLatest = () => {
+    const n = new Date();
+    setViewMonth(new Date(n.getFullYear(), n.getMonth(), 1));
+  };
+
+  // ==============================
   // เครื่องคำนวณกำไร P2P
   // ==============================
   const currentRank = RANK_OPTIONS.find((r) => r.value === rank) || RANK_OPTIONS[0];
@@ -226,351 +416,381 @@ export default function Home() {
   const profit1000 = calcNetProfit(1000);
   const profitCustom = calcNetProfit(parseFloat(customAmount));
 
-  if (!isLoaded) return <div className="min-h-screen flex items-center justify-center text-gray-400">Loading...</div>;
+  if (!isLoaded) return <div className="min-h-screen flex items-center justify-center bg-[#070c12] text-slate-500">Loading...</div>;
 
   // Calculate total USDT for display
   const totalUSDT = parseFloat(sellingUSDT || 0) + parseFloat(buyingUSDT || 0);
+  const lastUpdate = transactions[0] ? new Date(transactions[0].timestamp) : null;
 
   return (
-    <main className="min-h-screen bg-[#F8FAFC] p-4 sm:p-8 md:p-12 font-sans text-gray-800 antialiased">
-      <div className="max-w-6xl mx-auto space-y-10">
-        
+    <main className="min-h-screen bg-[#070c12] text-slate-200 antialiased">
+      <div className="max-w-7xl mx-auto px-4 py-4 sm:p-6 lg:p-8 space-y-4">
+
         {/* HEADER */}
-        <div className="text-center py-4">
-           {/* [UPDATE]: เปลี่ยนชื่อเป็น KRYPTONITE TECHNOLOGY */}
-           <h1 className="text-2xl font-bold text-gray-900 mb-2">KRYPTONITE TECHNOLOGY</h1>
-           <p className="text-gray-500 text-sm">ระบบบันทึกและคำนวณยอดเหรียญ · ซิงก์ข้ามอุปกรณ์</p>
-        </div>
+        <header className="flex items-center justify-between gap-3">
+          <div>
+            <h1 className="text-base sm:text-lg font-bold tracking-wide text-slate-100">KRYPTONITE TECHNOLOGY</h1>
+            <p className="text-xs text-slate-500">ระบบบันทึกและคำนวณยอดเหรียญ · ซิงก์ข้ามอุปกรณ์</p>
+          </div>
+        </header>
 
         {error && (
-          <div className="bg-red-50 border border-red-200 text-red-600 text-sm font-medium rounded-2xl px-5 py-3 text-center">
+          <div className="bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm font-medium rounded-xl px-4 py-3 text-center">
             {error}
           </div>
         )}
 
-        {/* ZONE 1: ยอดคงเหลือล่าสุด (Top) */}
-        <div className="bg-white p-10 rounded-[2.5rem] border border-indigo-50/50 shadow-[0_20px_50px_rgb(79,70,229,0.1)] relative overflow-hidden">
-          <div className="absolute top-0 right-0 -mt-16 -mr-16 w-64 h-64 bg-indigo-50 rounded-full opacity-50 blur-3xl pointer-events-none"></div>
-          
-          <div className="relative z-10 text-center">
-             <div className="inline-flex items-center gap-2 text-indigo-600 bg-indigo-50/80 px-4 py-2 rounded-full text-sm font-semibold mb-4">
-                <Wallet size={18} /> เหรียญคงเหลือล่าสุด
-             </div>
-            <div className="text-6xl md:text-7xl font-extrabold tracking-tight text-gray-900 mt-2">
-              {currentBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} 
-              <span className="text-2xl md:text-3xl text-gray-400 ml-3 font-medium">USDT</span>
-            </div>
-            <p className="mt-6 text-sm text-gray-500 flex items-center justify-center gap-2">
-              <History size={14} /> อัปเดตล่าสุด: {transactions[0]?.displayTime || '-'}
-            </p>
-          </div>
-        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)] gap-4 items-start">
 
-        {/* Main Grid: Bottom Zones */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
-          
-          {/* ZONE 2: ที่ใส่ข้อมูล (Bottom Left - Spans 2 columns) */}
-          <div className="lg:col-span-2 space-y-8">
-            
-            {/* 2.1: บันทึกยอดตามรอบเวลา */}
-            <Card title="บันทึกยอดตามรอบเวลา" icon={<History size={20} />}>
-              <div className="flex flex-col md:flex-row gap-4">
-                <select 
-                  value={timeSlot} 
+          {/* ================= LEFT COLUMN ================= */}
+          <div className="space-y-4">
+
+            {/* ยอดเงินล่าสุด + กำไรวันนี้ */}
+            <Panel>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">ยอดคงเหลือล่าสุด</div>
+              <div className="mt-2 flex items-baseline gap-2 flex-wrap">
+                <span className="text-4xl font-extrabold tracking-tight text-slate-50">{fmt2(currentBalance)}</span>
+                <span className="text-sm font-medium text-slate-500">USDT</span>
+              </div>
+              <div className="mt-3 h-1 rounded-full bg-[#1e2b3a] overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${todayProfit >= 0 ? 'bg-emerald-400' : 'bg-rose-400'}`}
+                  style={{ width: `${Math.min(100, Math.abs(todayPct) * 10)}%` }}
+                />
+              </div>
+              <div className="mt-2 flex items-center justify-between text-xs">
+                <span className="text-slate-400">
+                  กำไรวันนี้{' '}
+                  <span className={`font-bold ${toneOf(todayProfit)}`}>{signed(todayProfit)}</span>
+                  <span className={`ml-1 ${toneOf(todayProfit)}`}>({signOf(todayPct)}{Math.abs(todayPct).toFixed(2)}%)</span>
+                </span>
+                <span className="text-slate-500 flex items-center gap-1">
+                  <Clock size={12} /> {lastUpdate ? `${timeOf(lastUpdate)} น.` : '-'}
+                </span>
+              </div>
+            </Panel>
+
+            {/* บันทึกยอดตามรอบเวลา */}
+            <Panel title="บันทึกยอดตามรอบเวลา" icon={<History size={14} />}>
+              <div className="flex gap-2">
+                <select
+                  value={timeSlot}
                   onChange={(e) => setTimeSlot(e.target.value)}
-                  className={`${inputStyle} md:w-40 cursor-pointer`}
+                  className={`${inputStyle} !w-28 shrink-0 cursor-pointer`}
                 >
                   <option value="08:00">08:00 น.</option>
                   <option value="12:00">12:00 น.</option>
                   <option value="17:00">17:00 น.</option>
                   <option value="23:00">23:00 น.</option>
                 </select>
-                <input 
-                  type="number" inputMode="decimal" 
-                  placeholder="ระบุยอดคงเหลือที่นับได้" 
+                <input
+                  type="number" inputMode="decimal"
+                  placeholder="ยอดคงเหลือที่นับได้"
                   value={scheduledAmount}
                   onChange={(e) => setScheduledAmount(e.target.value)}
-                  className={`${inputStyle} flex-1 text-lg font-semibold`}
+                  className={`${inputStyle} flex-1 min-w-0 font-semibold`}
                 />
-                <button
-                  onClick={handleSaveScheduled}
-                  disabled={busy}
-                  className="bg-gray-900 hover:bg-black disabled:opacity-50 disabled:cursor-not-allowed text-white px-8 py-4 rounded-2xl font-semibold transition-transform active:scale-95 flex items-center justify-center gap-2 shadow-lg shadow-gray-200"
-                >
-                  <Save size={20} /> {busy ? 'กำลังบันทึก...' : 'บันทึก'}
-                </button>
               </div>
-            </Card>
-            
-            {/* 2.2: บันทึก รับ/จ่าย (Original Position) */}
-            <Card title="บันทึกรายการ (รับเข้า / จ่ายออก)" icon={<ArrowRightLeft size={20} />}>
-              <div className="space-y-6">
-                <div className="grid grid-cols-2 gap-3 p-1 bg-gray-100 rounded-2xl">
-                   <button 
+              <button
+                onClick={handleSaveScheduled}
+                disabled={busy}
+                className="mt-2 w-full bg-cyan-400 hover:bg-cyan-300 disabled:opacity-50 disabled:cursor-not-allowed text-[#04212a] py-3 rounded-xl font-bold transition active:scale-[0.98] flex items-center justify-center gap-2"
+              >
+                <Save size={18} /> {busy ? 'กำลังบันทึก...' : 'บันทึกยอด'}
+              </button>
+            </Panel>
+
+            {/* บันทึก รับ/จ่าย */}
+            <Panel title="บันทึกรายการ (รับเข้า / จ่ายออก)" icon={<ArrowRightLeft size={14} />}>
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-1 p-1 bg-[#0a1118] border border-[#1e2b3a] rounded-xl">
+                  <button
                     onClick={() => setTxType('IN')}
-                    className={`py-3 rounded-xl font-bold transition-all flex items-center justify-center gap-2 ${txType === 'IN' ? 'bg-white text-green-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                    className={`py-2 rounded-lg text-sm font-bold transition flex items-center justify-center gap-1.5 ${txType === 'IN' ? 'bg-emerald-400/15 text-emerald-300' : 'text-slate-500 hover:text-slate-300'}`}
                   >
-                    <Plus size={18} /> รับเข้า
+                    <Plus size={16} /> รับเข้า
                   </button>
-                  <button 
+                  <button
                     onClick={() => setTxType('OUT')}
-                    className={`py-3 rounded-xl font-bold transition-all flex items-center justify-center gap-2 ${txType === 'OUT' ? 'bg-white text-red-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                    className={`py-2 rounded-lg text-sm font-bold transition flex items-center justify-center gap-1.5 ${txType === 'OUT' ? 'bg-rose-400/15 text-rose-300' : 'text-slate-500 hover:text-slate-300'}`}
                   >
-                    <Minus size={18} /> จ่ายออก
+                    <Minus size={16} /> จ่ายออก
                   </button>
                 </div>
-
-                <div className="flex flex-col md:flex-row gap-4">
-                  <input 
-                    type="number" inputMode="decimal" 
-                    placeholder="จำนวน (USDT)" 
-                    value={txAmount}
-                    onChange={(e) => setTxAmount(e.target.value)}
-                    className={`${inputStyle} flex-1 text-xl font-bold tracking-wide`}
-                  />
-                   <input 
-                    type="text" 
-                    placeholder="เหตุผล (เช่น ลูกค้าโอน)" 
-                    value={txReason}
-                    onChange={(e) => setTxReason(e.target.value)}
-                    className={`${inputStyle} flex-[1.5]`}
-                  />
-                </div>
-
+                <input
+                  type="number" inputMode="decimal"
+                  placeholder="จำนวน (USDT)"
+                  value={txAmount}
+                  onChange={(e) => setTxAmount(e.target.value)}
+                  className={`${inputStyle} font-bold`}
+                />
+                <input
+                  type="text"
+                  placeholder="เหตุผล (เช่น ลูกค้าโอน)"
+                  value={txReason}
+                  onChange={(e) => setTxReason(e.target.value)}
+                  className={inputStyle}
+                />
                 <button
                   onClick={handleTransaction}
                   disabled={busy}
-                  className={`w-full py-4 rounded-2xl text-white font-bold text-lg shadow-md transition-transform active:scale-[0.98] flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed
-                    ${txType === 'IN' ? 'bg-green-500 hover:bg-green-600 shadow-green-200' : 'bg-red-500 hover:bg-red-600 shadow-red-200'}`}
+                  className={`w-full py-3 rounded-xl font-bold transition active:scale-[0.98] flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed
+                    ${txType === 'IN' ? 'bg-emerald-400 hover:bg-emerald-300 text-[#052e1a]' : 'bg-rose-400 hover:bg-rose-300 text-[#3a0a12]'}`}
                 >
-                  {busy ? 'กำลังบันทึก...' : `ยืนยันทำรายการ ${txType === 'IN' ? 'รับเข้า' : 'จ่ายออก'}`}
+                  {busy ? 'กำลังบันทึก...' : `ยืนยัน${txType === 'IN' ? 'รับเข้า' : 'จ่ายออก'}`}
                 </button>
               </div>
-            </Card>
+            </Panel>
 
-            {/* 2.3: ตารางประวัติ (History Table) */}
-            <Card title="ประวัติรายการล่าสุด" icon={<History size={20} />}>
-                <div className="overflow-hidden rounded-xl border border-gray-100">
-                    <table className="w-full text-left text-sm">
-                        <thead className="bg-gray-50 text-gray-500">
-                            <tr>
-                                <th className="p-4 font-semibold">วันที่ / เวลา</th> 
-                                <th className="p-4 font-semibold">รายละเอียด</th>
-                                <th className="p-4 text-right font-semibold">ยอดเปลี่ยนแปลง</th> 
-                                <th className="p-4 text-right font-semibold">คงเหลือล่าสุด</th>
-                                <th className="p-4 text-center font-semibold">ลบ</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                            {transactions.slice(0, 10).map((tx, index) => {
-                                const txDate = new Date(tx.timestamp);
-                                const dateStr = txDate.toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: '2-digit' });
-                                const timeStr = txDate.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false });
-                                return (
-                                <tr key={tx.id} className="hover:bg-gray-50 transition">
-                                    {/* วันที่ / เวลา */}
-                                    <td className="p-4 whitespace-nowrap">
-                                        <div className="flex items-center gap-2.5">
-                                            <span className="flex items-center justify-center w-8 h-8 shrink-0 rounded-xl bg-gray-50 text-gray-400">
-                                                <Clock size={14} />
-                                            </span>
-                                            <div>
-                                                <div className="font-mono font-bold text-gray-800 text-sm leading-tight">{timeStr} <span className="font-sans font-normal text-gray-400">น.</span></div>
-                                                <div className="text-xs text-gray-400 leading-tight">{dateStr}</div>
-                                            </div>
-                                        </div>
-                                    </td>
-
-                                    {/* รายละเอียด */}
-                                    <td className="p-4 font-medium text-gray-700">
-                                      <div className="flex items-center gap-2">
-                                        {/* แถบสีเล็กๆ เพื่อบ่งบอกประเภท */}
-                                        <span className={`w-2 h-2 rounded-full ${
-                                            tx.type === 'IN' ? 'bg-green-500' : 
-                                            tx.type === 'OUT' ? 'bg-red-500' : 
-                                            'bg-indigo-500'
-                                          }`}>
-                                        </span>
-                                        {tx.reason}
-                                      </div>
-                                    </td>
-                                    
-                                    {/* จำนวนการเปลี่ยนแปลง (Delta) */}
-                                    <td className={`p-4 text-right font-bold`}>
-                                        {(() => {
-                                            let deltaAmount = 0;
-                                            let deltaSign = '';
-                                            const prevTx = transactions[index + 1]; 
-
-                                            if (tx.type === 'CHECKPOINT') {
-                                                const prevBalance = prevTx ? prevTx.balanceAfter : 0;
-                                                deltaAmount = tx.balanceAfter - prevBalance;
-                                                
-                                                deltaSign = deltaAmount >= 0 ? '+' : '-';
-                                                deltaAmount = Math.abs(deltaAmount);
-                                            } else { // IN or OUT
-                                                deltaAmount = parseFloat(tx.amount);
-                                                deltaSign = tx.type === 'OUT' ? '-' : '+';
-                                            }
-
-                                            // กำหนดสีตามเครื่องหมาย
-                                            const deltaClass = deltaSign === '-' ? 'text-red-500' : deltaSign === '+' ? 'text-green-500' : 'text-gray-500';
-
-                                            return (
-                                                <span className={deltaClass}>
-                                                    {deltaSign}
-                                                    {deltaAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                                </span>
-                                            );
-                                        })()}
-                                    </td>
-                                    
-                                    {/* ยอดคงเหลือสุดท้าย */}
-                                    <td className="p-4 text-right text-gray-800 font-bold">
-                                        {tx.balanceAfter.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                    </td>
-                                    
-                                    {/* ปุ่มลบ */}
-                                    <td className="p-4 text-center">
-                                        <button onClick={() => deleteTransaction(tx.id)} className="p-2 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-full transition">
-                                            <Trash2 size={16} />
-                                        </button>
-                                    </td>
-                                </tr>
-                                );
-                            })}
-                            {/* จำนวนคอลัมน์ = 5 */}
-                            {transactions.length === 0 && <tr><td colSpan="5" className="p-8 text-center text-gray-400">ยังไม่มีรายการ</td></tr>}
-                        </tbody>
-                    </table>
-                </div>
-            </Card>
-          </div>
-
-
-          {/* ZONE 3: บวกลบส่วนต่าง & USDT Sum (Bottom Right - Spans 1 column) */}
-          <div className="lg:col-span-1">
-            
-            {/* 3.1: เครื่องคำนวณกำไร P2P */}
-            <Card title="เครื่องคำนวณกำไร P2P" icon={<Calculator size={20} className="text-orange-500" />} className="border-orange-100/50 shadow-orange-50">
-              <div className="space-y-6">
-
-                {/* เลือกระดับสมาชิก */}
-                <div>
-                  <label className="block text-sm font-semibold text-gray-600 mb-2">ระดับสมาชิก</label>
-                  <div className="grid grid-cols-2 gap-2 p-1 bg-gray-100 rounded-2xl">
-                    {RANK_OPTIONS.map((r) => (
-                      <button
-                        key={r.value}
-                        onClick={() => setRank(r.value)}
-                        className={`flex flex-col items-center justify-center gap-0.5 py-2.5 rounded-xl transition-all ${
-                          rank === r.value ? 'bg-white text-orange-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-                        }`}
-                      >
-                        <span className="text-sm font-bold">{r.label}</span>
-                        <span className="text-[10px] font-medium opacity-70">ลดค่าธรรมเนียม {Math.round(r.discount * 100)}%</span>
-                      </button>
-                    ))}
-                  </div>
+            {/* เครื่องคำนวณกำไร P2P */}
+            <Panel title="เครื่องคำนวณกำไร P2P" icon={<Calculator size={14} />}>
+              <div className="space-y-4">
+                <div className="grid grid-cols-4 gap-1 p-1 bg-[#0a1118] border border-[#1e2b3a] rounded-xl">
+                  {RANK_OPTIONS.map((r) => (
+                    <button
+                      key={r.value}
+                      onClick={() => setRank(r.value)}
+                      className={`flex flex-col items-center justify-center py-1.5 rounded-lg transition ${rank === r.value ? 'bg-amber-400/15 text-amber-300' : 'text-slate-500 hover:text-slate-300'}`}
+                    >
+                      <span className="text-[11px] font-bold leading-tight">{r.label}</span>
+                      <span className="text-[9px] opacity-70">-{Math.round(r.discount * 100)}%</span>
+                    </button>
+                  ))}
                 </div>
 
-                {/* ราคาขาย / ราคารับซื้อ */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-sm font-semibold text-gray-600 mb-2">ราคาขาย (Sell)</label>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1.5">ราคาขาย (Sell)</label>
                     <input
                       type="number" inputMode="decimal"
                       value={sellPrice}
                       onChange={(e) => setSellPrice(e.target.value)}
-                      className={`${inputStyle} text-right font-mono text-lg focus:ring-orange-100 focus:border-orange-300`}
+                      className={`${inputStyle} text-right font-mono`}
                       placeholder="0.00"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-gray-600 mb-2">ราคารับซื้อ (Buy)</label>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1.5">ราคารับซื้อ (Buy)</label>
                     <input
                       type="number" inputMode="decimal"
                       value={buyPrice}
                       onChange={(e) => setBuyPrice(e.target.value)}
-                      className={`${inputStyle} text-right font-mono text-lg focus:ring-orange-100 focus:border-orange-300`}
+                      className={`${inputStyle} text-right font-mono`}
                       placeholder="0.00"
                     />
                   </div>
                 </div>
 
-                <p className="text-xs text-center text-gray-400 -mt-2">
-                  หน่วย LAK / USDT · ค่าธรรมเนียมจริงต่อฝั่ง{' '}
-                  <span className="font-semibold text-gray-500">{(effectiveFee * 100).toFixed(3)}%</span>
+                <p className="text-[11px] text-center text-slate-500 -mt-1">
+                  LAK / USDT · ค่าธรรมเนียมต่อฝั่ง{' '}
+                  <span className="font-semibold text-slate-300">{(effectiveFee * 100).toFixed(3)}%</span>
                   {' '}(ฐาน 0.10% ลด {Math.round(currentRank.discount * 100)}%)
                 </p>
 
-                {/* ผลลัพธ์กำไรสุทธิ: 100 / 1,000 USDT */}
-                <div className="space-y-3 pt-4 border-t border-dashed border-gray-200">
-                  <ProfitRow label="กำไรสุทธิ · 100 USDT" data={profit100} />
-                  <ProfitRow label="กำไรสุทธิ · 1,000 USDT" data={profit1000} />
+                <div className="space-y-2">
+                  <ProfitRow label="100 USDT" data={profit100} />
+                  <ProfitRow label="1,000 USDT" data={profit1000} />
                 </div>
 
-                {/* จำนวนกำหนดเอง */}
-                <div className="pt-2">
-                  <label className="block text-sm font-semibold text-gray-600 mb-2">จำนวนกำหนดเอง (USDT)</label>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1.5">จำนวนกำหนดเอง (USDT)</label>
                   <input
                     type="number" inputMode="decimal"
                     value={customAmount}
                     onChange={(e) => setCustomAmount(e.target.value)}
-                    className={`${inputStyle} text-right font-mono text-lg mb-3 focus:ring-orange-100 focus:border-orange-300`}
+                    className={`${inputStyle} text-right font-mono mb-2`}
                     placeholder="เช่น 500"
                   />
-                  <ProfitRow label={`กำไรสุทธิ · ${customAmount || 0} USDT`} data={profitCustom} highlight />
+                  <ProfitRow label={`${customAmount || 0} USDT`} data={profitCustom} highlight />
                 </div>
               </div>
-            </Card>
+            </Panel>
 
-            {/* 3.2: คำนวณ USDT รวม */}
-            <Card title="รวมยอด USDT (สำหรับ Session)" icon={<Plus size={20} className="text-indigo-500" />} className="mt-8">
-                <div className="space-y-4">
-                    {/* Input 1: เหรียญที่ขายอยู่ */}
-                    <div>
-                        <label className="block text-sm font-semibold text-gray-600 mb-2">เหรียญที่ขายอยู่</label>
-                        <input 
-                            type="number" inputMode="decimal" 
-                            value={sellingUSDT}
-                            onChange={(e) => setSellingUSDT(e.target.value)}
-                            className={`${inputStyle} text-right font-mono text-xl`}
-                            placeholder="0.00"
-                        />
-                    </div>
-
-                    {/* Input 2: เหรียญที่รอรับซื้อ */}
-                    <div>
-                        <label className="block text-sm font-semibold text-gray-600 mb-2">เหรียญที่รอรับซื้อ</label>
-                        <input 
-                            type="number" inputMode="decimal" 
-                            value={buyingUSDT}
-                            onChange={(e) => setBuyingUSDT(e.target.value)}
-                            className={`${inputStyle} text-right font-mono text-xl`}
-                            placeholder="0.00"
-                        />
-                    </div>
-
-                    {/* Output: จำนวน USDT รวม */}
-                    <div className="pt-4 mt-4 border-t border-dashed border-gray-200">
-                        <div className="flex justify-between items-baseline mb-1">
-                            <span className="text-gray-500 font-medium">จำนวน USDT รวม</span>
-                        </div>
-                        <div className={`text-4xl font-extrabold text-right text-indigo-600`}>
-                            {totalUSDT.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} 
-                            <span className="text-lg text-gray-400 font-medium">USDT</span>
-                        </div>
-                    </div>
+            {/* รวมยอด USDT */}
+            <Panel title="รวมยอด USDT (สำหรับ Session)" icon={<Coins size={14} />}>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1.5">เหรียญที่ขายอยู่</label>
+                  <input
+                    type="number" inputMode="decimal"
+                    value={sellingUSDT}
+                    onChange={(e) => setSellingUSDT(e.target.value)}
+                    className={`${inputStyle} text-right font-mono`}
+                    placeholder="0.00"
+                  />
                 </div>
-            </Card>
-             <p className="text-center text-xs text-gray-400 mt-4">
-                 * ยอด/ประวัติซิงก์ผ่านฐานข้อมูลกลาง — เข้าดูและอัปเดตได้จากทุกอุปกรณ์
-             </p>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1.5">เหรียญที่รอรับซื้อ</label>
+                  <input
+                    type="number" inputMode="decimal"
+                    value={buyingUSDT}
+                    onChange={(e) => setBuyingUSDT(e.target.value)}
+                    className={`${inputStyle} text-right font-mono`}
+                    placeholder="0.00"
+                  />
+                </div>
+              </div>
+              <div className="mt-3 pt-3 border-t border-dashed border-[#223041] flex items-baseline justify-between">
+                <span className="text-xs text-slate-400">USDT รวม</span>
+                <span className="text-2xl font-extrabold text-cyan-300">
+                  {fmt2(totalUSDT)} <span className="text-xs font-medium text-slate-500">USDT</span>
+                </span>
+              </div>
+            </Panel>
           </div>
 
+          {/* ================= RIGHT COLUMN: CALENDAR ================= */}
+          <div className="space-y-4 lg:sticky lg:top-6">
+            <Panel className="!p-3 sm:!p-5">
+              {/* หัวปฏิทิน */}
+              <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+                <button onClick={() => shiftMonth(-1)} className="p-1.5 rounded-full border border-[#223041] text-slate-300 hover:bg-white/5" aria-label="เดือนก่อน">
+                  <ChevronLeft size={16} />
+                </button>
+                <div className="text-base sm:text-xl font-bold text-slate-100 min-w-[9.5rem] text-center">
+                  {MONTHS_TH[viewMonth.getMonth()]} {viewMonth.getFullYear()}
+                </div>
+                <button onClick={() => shiftMonth(1)} className="p-1.5 rounded-full border border-[#223041] text-slate-300 hover:bg-white/5" aria-label="เดือนถัดไป">
+                  <ChevronRight size={16} />
+                </button>
+                <button onClick={goLatest} className="ml-auto sm:ml-1 px-3 py-1 rounded-full border border-cyan-400/50 text-cyan-300 text-[11px] font-bold tracking-wider hover:bg-cyan-400/10">
+                  ล่าสุด
+                </button>
+              </div>
+
+              {/* สรุปเดือน */}
+              <div className="mt-2 text-xs text-slate-400 leading-relaxed">
+                <span className={`font-bold ${toneOf(calendar.total)}`}>{signed(calendar.total)}</span>
+                {' · '}{calendar.upDays} จาก {calendar.days} วันมีกำไร
+                {calendar.best != null && (
+                  <>
+                    {' · '}ดีสุด <span className={toneOf(calendar.best)}>{signed(calendar.best)}</span>
+                    {' · '}แย่สุด <span className={toneOf(calendar.worst)}>{signed(calendar.worst)}</span>
+                  </>
+                )}
+              </div>
+
+              {/* ตารางปฏิทิน */}
+              <div className="mt-3 grid grid-cols-7 md:grid-cols-[repeat(7,minmax(0,1fr))_minmax(0,1.1fr)] gap-1 sm:gap-1.5">
+                {WEEKDAYS.map((w) => (
+                  <div key={w} className="text-center text-[10px] sm:text-[11px] font-semibold text-slate-500 pb-1">{w}</div>
+                ))}
+                <div className="hidden md:block text-center text-[11px] font-semibold text-cyan-400 pb-1">สัปดาห์</div>
+
+                {calendar.weeks.map((wk, wi) => (
+                  <React.Fragment key={wi}>
+                    {wk.row.map((c, ci) => {
+                      if (!c) return <div key={ci} className="min-h-[56px] sm:min-h-[84px]" />;
+                      const p = c.info?.profit;
+                      const has = c.info != null;
+                      const isToday = c.k === todayKey;
+                      const tone =
+                        p == null ? 'border-[#1e2b3a] bg-[#0b131c]'
+                          : p > 0 ? 'border-emerald-500/55 bg-emerald-500/[0.12]'
+                            : p < 0 ? 'border-rose-500/55 bg-rose-500/[0.12]'
+                              : 'border-[#2a3a4d] bg-[#0b131c]';
+                      return (
+                        <button
+                          key={ci}
+                          onClick={() => setSelectedDay(c.k)}
+                          className={`relative min-h-[56px] sm:min-h-[84px] rounded-lg sm:rounded-xl border p-1 sm:p-2 text-left flex flex-col transition hover:brightness-125 hover:border-cyan-400/60 ${tone} ${isToday ? 'ring-1 ring-cyan-400' : ''}`}
+                        >
+                          <span className={`text-[10px] sm:text-xs ${isToday ? 'text-cyan-300 font-bold' : 'text-slate-500'}`}>{c.d}</span>
+                          {has && (
+                            <span className="mt-auto">
+                              {p != null ? (
+                                <>
+                                  <span className={`block sm:hidden text-[11px] font-bold leading-tight ${toneOf(p)}`}>{compact(p)}</span>
+                                  <span className={`hidden sm:block text-[13px] xl:text-[15px] font-bold leading-tight tabular-nums whitespace-nowrap ${toneOf(p)}`}>{cellFmt(p)}</span>
+                                </>
+                              ) : (
+                                <span className="block text-[11px] sm:text-xs text-slate-400 truncate">{fmt2(c.info.close)}</span>
+                              )}
+                              <span className="hidden sm:block text-[10px] text-slate-500">{c.info.entries.length} รายการ</span>
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                    <div className="hidden md:flex flex-col justify-center pl-2 border-l-2 border-cyan-400/40">
+                      {wk.hasData ? (
+                        <>
+                          <span className={`text-sm xl:text-base font-bold ${toneOf(wk.total)}`}>{signed(wk.total)}</span>
+                          <span className="text-[10px] text-slate-500">{wk.count} รายการ</span>
+                        </>
+                      ) : (
+                        <span className="text-slate-600">–</span>
+                      )}
+                    </div>
+                  </React.Fragment>
+                ))}
+              </div>
+
+              {/* สรุปรายสัปดาห์ (มือถือ/แท็บเล็ต) */}
+              <div className="md:hidden mt-3 grid grid-cols-2 gap-1.5">
+                {calendar.weeks.map((wk, wi) => (
+                  <div key={wi} className="flex items-center justify-between bg-[#0b131c] border border-[#1e2b3a] rounded-lg px-2.5 py-1.5 text-xs">
+                    <span className="text-slate-500">สัปดาห์ {wi + 1}</span>
+                    <span className={`font-bold ${wk.hasData ? toneOf(wk.total) : 'text-slate-600'}`}>{wk.hasData ? signed(wk.total) : '–'}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-3 text-[11px] text-slate-500">แตะที่วันเพื่อดูยอดในแต่ละช่วงเวลา · กำไรรายวัน = ยอดล่าสุดของวัน − ยอดล่าสุดของวันก่อนหน้า</p>
+            </Panel>
+
+            {/* ประวัติรายการล่าสุด */}
+            <Panel title="ประวัติรายการล่าสุด" icon={<History size={14} />}>
+              <div className="divide-y divide-[#1a2633]">
+                {transactions.slice(0, 8).map((tx, index) => {
+                  const d = new Date(tx.timestamp);
+                  const prevTx = transactions[index + 1];
+                  const delta = tx.type === 'CHECKPOINT'
+                    ? tx.balanceAfter - (prevTx ? prevTx.balanceAfter : 0)
+                    : tx.type === 'OUT' ? -tx.amount : tx.amount;
+                  const dot = tx.type === 'IN' ? 'bg-emerald-400' : tx.type === 'OUT' ? 'bg-rose-400' : 'bg-cyan-400';
+                  return (
+                    <div key={tx.id} className="flex items-center gap-3 py-2.5">
+                      <div className="w-14 shrink-0">
+                        <div className="font-mono text-sm font-bold text-slate-200 leading-tight">{timeOf(d)}</div>
+                        <div className="text-[10px] text-slate-500">{d.toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: '2-digit' })}</div>
+                      </div>
+                      <div className="flex-1 min-w-0 flex items-center gap-1.5 text-sm text-slate-300">
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
+                        <span className="truncate">{tx.reason}</span>
+                      </div>
+                      <div className="text-right">
+                        <div className={`text-sm font-bold whitespace-nowrap ${toneOf(delta)}`}>{signed(delta)}</div>
+                        <div className="text-[10px] text-slate-500 whitespace-nowrap">{fmt2(tx.balanceAfter)}</div>
+                      </div>
+                      <button onClick={() => deleteTransaction(tx.id)} disabled={busy} className="p-1.5 rounded-lg text-slate-600 hover:text-rose-400 hover:bg-rose-400/10 disabled:opacity-40" aria-label="ลบรายการ">
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  );
+                })}
+                {transactions.length === 0 && <div className="py-8 text-center text-sm text-slate-500">ยังไม่มีรายการ</div>}
+              </div>
+            </Panel>
+          </div>
         </div>
+
+        {/* FOOTER STATUS BAR */}
+        <footer className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-[#1e2b3a] pt-3 text-xs text-slate-500">
+          <span>ยอดคงเหลือ <b className="text-slate-200">{fmt2(currentBalance)}</b></span>
+          <span>กำไร {MONTHS_TH[viewMonth.getMonth()]} <b className={toneOf(calendar.total)}>{signed(calendar.total)}</b></span>
+          <span className="sm:ml-auto">ซิงก์ผ่านฐานข้อมูลกลาง — อัปเดตได้จากทุกอุปกรณ์</span>
+        </footer>
       </div>
+
+      {selectedDay && (
+        <DayModal
+          dayKeyStr={selectedDay}
+          info={dayStats.stats[selectedDay]}
+          onClose={() => setSelectedDay(null)}
+          onDelete={deleteTransaction}
+          busy={busy}
+        />
+      )}
     </main>
   );
 }
